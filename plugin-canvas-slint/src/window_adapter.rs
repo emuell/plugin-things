@@ -37,6 +37,7 @@ pub struct PluginCanvasWindowAdapter {
     backing_scale: AtomicF64,
 
     pending_draw: AtomicBool,
+    render_failed: AtomicBool,
     buttons_down: AtomicUsize,
     pending_mouse_exit: AtomicBool,
 
@@ -96,6 +97,7 @@ impl PluginCanvasWindowAdapter {
                 backing_scale: backing_scale.into(),
 
                 pending_draw: AtomicBool::new(true),
+                render_failed: Default::default(),
                 buttons_down: Default::default(),
                 pending_mouse_exit: Default::default(),
 
@@ -162,18 +164,29 @@ impl PluginCanvasWindowAdapter {
 
                 i_slint_core::platform::update_timers_and_animations();
 
-                if self.pending_draw.swap(false, Ordering::Acquire) {
+                // Rendering may fail when the graphics device got lost. Try recreating the render surface before drawing again.
+                let render_surface_initialized = !self.render_failed.load(Ordering::Relaxed) || self.try_restore_render_surface();
+
+                // Render, when the surface is set up and rendering is due
+                if render_surface_initialized && self.pending_draw.swap(false, Ordering::Relaxed) {
                     match self.renderer.render() {
-                        Ok(DrawOutcome::Success) => {},
-
-                        Ok(_) => {
-                            self.pending_draw.store(true, Ordering::Release);
+                        Ok(outcome) => {
+                            // Render again in case no frame was produced (e.g. Occluded, Timeout, Skipped)
+                            if outcome != DrawOutcome::Success {
+                                self.pending_draw.store(true, Ordering::Relaxed);
+                            }
+                            // Either way the render surface seems fine again
+                            if self.render_failed.swap(false, Ordering::Relaxed) {
+                                tracing::info!("Recovered from render error");
+                            }
                         }
-
-                        Err(e) => {
-                            tracing::error!("Render error: {e:?}");
-                            self.pending_draw.store(true, Ordering::Release);
-                        },
+                        Err(err) => {
+                            // Only log the first error until rendering works again
+                            if !self.render_failed.swap(true, Ordering::Relaxed) {
+                                tracing::error!("Error rendering, recreating render surface: {err}");
+                            }
+                            self.pending_draw.store(true, Ordering::Relaxed);
+                        }
                     }
                 }
 
@@ -358,6 +371,20 @@ impl PluginCanvasWindowAdapter {
         slint::LogicalPosition {
             x: position.x as _,
             y: position.y as _,
+        }
+    }
+
+    // Recreates the render surface after a render error. Returns false when this failed and drawing should be skipped.
+    fn try_restore_render_surface(&self) -> bool {
+        debug_assert!(self.render_failed.load(Ordering::Relaxed), "Restoring is only needed on render errors");
+        // `SkiaRenderer::set_window_handle` will release the window surface on all platforms, and try creating a new one.
+        let size = *self.physical_size.borrow();
+        if let Err(err) = self.renderer.set_window_handle(self.plugin_canvas_window.clone(), self.plugin_canvas_window.clone(), size, None, false) {
+            // Device may not be available yet: keep retrying on the next frame (`pending_draw` is still set)
+            tracing::debug!("Error recreating render surface: {err}");
+            false
+        } else {
+            true
         }
     }
 }
