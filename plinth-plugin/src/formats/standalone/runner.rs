@@ -291,7 +291,7 @@ pub fn run_standalone_with_config<P: StandalonePlugin + 'static>(
         let channels = config.channels as usize;
 
         let stream = device.build_output_stream(
-            &config,
+            config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
                 audio_state.process(data, channels);
             },
