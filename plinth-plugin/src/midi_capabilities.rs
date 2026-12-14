@@ -27,6 +27,7 @@ pub struct MidiCapabilities {
     channel_pressure: bool,
     poly_pressure: bool,
     program_change: bool,
+    mpe: bool,
     cc_mask: u128,
 }
 
@@ -43,6 +44,7 @@ impl MidiCapabilities {
         channel_pressure: false,
         program_change: false,
         poly_pressure: false,
+        mpe: false,
         cc_mask: 0,
     };
 
@@ -69,6 +71,22 @@ impl MidiCapabilities {
     pub const fn with_program_change(mut self) -> Self {
         self.program_change = true;
         self
+    }
+
+    /// Declare MIDI Polyphonic Expression (MPE) support and enable all MPE MIDI messages:
+    /// pitch bend, channel pressure, CC 74 (timbre) and the RPN CCs 6, 38, 100 and 101 (MPE
+    /// Configuration Message, pitch bend sensitivity). Decoding MPE is up to the plugin.
+    ///
+    /// CLAP hosts are told the plugin accepts MPE over MIDI; VST3 has no such declaration.
+    pub const fn with_mpe(mut self) -> Self {
+        self.mpe = true;
+        self.with_pitch_bend()
+            .with_channel_pressure()
+            .with_control_change(74)
+            .with_control_change(6)
+            .with_control_change(38)
+            .with_control_change(100)
+            .with_control_change(101)
     }
 
     /// Enable delivery of the given CC number as [`Event::MidiControlChange`](crate::Event::MidiControlChange).
@@ -114,6 +132,11 @@ impl MidiCapabilities {
     /// Returns `true` if raw-MIDI-delivered polyphonic key pressure is enabled.
     pub const fn midi_poly_pressure(&self) -> bool {
         self.poly_pressure
+    }
+
+    /// Returns `true` if MPE support is enabled.
+    pub const fn mpe(&self) -> bool {
+        self.mpe
     }
 
     /// Returns `true` if program change is enabled.

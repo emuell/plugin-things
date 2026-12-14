@@ -12,6 +12,7 @@ use super::descriptor::Descriptor;
 use super::extensions::{audio_ports::AudioPorts, gui::Gui, latency::Latency, note_ports::NotePorts, params::Params, render::Render, state::State, tail::Tail, timer_support::TimerSupport};
 use super::parameters::ParameterEventMap;
 use super::plugin::ClapPlugin;
+use super::wrapper_host::is_wrapped_as_auv2;
 
 pub struct AudioThreadState<P: ClapPlugin> {
     // When active is true, we have a processor
@@ -57,6 +58,8 @@ pub struct PluginInstance<P: ClapPlugin> {
     host_ext_tail: *const clap_host_tail,
     pub(super) host_ext_timer_support: *const clap_host_timer_support,
     pub(super) host_ext_undo: *const clap_host_undo,
+
+    pub(super) wrapped_as_auv2: bool,
 }
 
 impl<P: ClapPlugin> PluginInstance<P> {
@@ -146,6 +149,8 @@ impl<P: ClapPlugin> PluginInstance<P> {
             host_ext_tail: null(),
             host_ext_timer_support: null(),
             host_ext_undo: null(),
+
+            wrapped_as_auv2: false,
         }
     }
 
@@ -209,6 +214,7 @@ impl<P: ClapPlugin> PluginInstance<P> {
             instance.host_ext_tail = unsafe { ((*instance.host).get_extension.unwrap())(instance.host, CLAP_EXT_TAIL.as_ptr()) as _ };
             instance.host_ext_timer_support = unsafe { ((*instance.host).get_extension.unwrap())(instance.host, CLAP_EXT_TIMER_SUPPORT.as_ptr()) as _ };
             instance.host_ext_undo = unsafe { ((*instance.host).get_extension.unwrap())(instance.host, CLAP_EXT_UNDO.as_ptr()) as _ };
+            instance.wrapped_as_auv2 = is_wrapped_as_auv2(instance.host);
 
             instance.plugin.as_mut().unwrap().init();
         });

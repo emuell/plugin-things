@@ -11,6 +11,7 @@ mod plugin;
 mod plugin_instance;
 mod stream;
 mod transport;
+mod wrapper_host;
 
 pub use entry_point::EntryPoint;
 pub use factory::Factory;
